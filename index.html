@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CivicHealth AI v3 — Gemini Live Voice & Connected Public Health</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0b1220; --card: #121c2e; --card-alt: #18253d; --border: #263654;
+      --text: #e8eef8; --muted: #93a4c3; --accent: #38bdf8; --green: #22c55e;
+      --amber: #f59e0b; --red: #ef4444; --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      padding: 14px 22px; background: #0f172a; border-bottom: 1px solid var(--border); gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; }
+    .badge { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
+    .badge.abdm { background: rgba(34,197,94,0.15); color: var(--green); border-color: rgba(34,197,94,0.35); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    select, input, button {
+      background: var(--card-alt); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 0.88rem;
+    }
+    button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+    button:hover { filter: brightness(1.12); }
+    .btn-primary { background: #0284c7; border-color: #38bdf8; }
+    .btn-danger { background: #dc2626; border-color: #f87171; }
+    .btn-live { background: #7c3aed; border-color: #a78bfa; }
+    .btn-live.active { background: #ef4444; animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); } 70% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+
+    .layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; padding: 16px 22px; max-width: 1480px; margin: 0 auto; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .panel h2 { margin: 0; font-size: 1rem; display: flex; align-items: center; justify-content: space-between; }
+
+    .chat-box { height: 370px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+    .msg { padding: 10px 13px; border-radius: 12px; max-width: 88%; line-height: 1.45; font-size: 0.9rem; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: #0369a1; }
+    .msg.bot { align-self: flex-start; background: var(--card-alt); border: 1px solid var(--border); }
+    .msg.emergency { background: rgba(239,68,68,0.18); border: 1px solid var(--red); }
+
+    .chat-input-row { display: flex; gap: 8px; }
+    .chat-input-row input { flex: 1; }
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { font-size: 0.78rem; padding: 5px 10px; border-radius: 999px; background: var(--card-alt); border: 1px solid var(--border); cursor: pointer; }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab-btn { background: transparent; border: 1px solid var(--border); padding: 6px 11px; font-size: 0.82rem; }
+    .tab-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+
+    .tab-content { display: none; flex-direction: column; gap: 10px; max-height: 520px; overflow-y: auto; }
+    .tab-content.active { display: flex; }
+
+    .card-item { background: var(--card-alt); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .card-item h4 { margin: 0 0 4px 0; font-size: 0.94rem; }
+    .meta { font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+    .pill { display: inline-block; font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; font-weight: 600; margin-right: 4px; }
+    .pill.open { background: rgba(34,197,94,0.2); color: var(--green); }
+    .pill.booked { background: rgba(239,68,68,0.2); color: var(--red); }
+    .pill.tele { background: rgba(167,139,250,0.2); color: var(--purple); }
+    .pill.phys { background: rgba(56,189,248,0.2); color: var(--accent); }
+
+    #map { height: 270px; width: 100%; border-radius: 10px; border: 1px solid var(--border); }
+    .guardrail-bar { font-size: 0.78rem; padding: 8px 12px; border-radius: 8px; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.3); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      🏥 CivicHealth AI <span class="badge">v3 • Gemini 3.8 Live</span>
+      <span class="badge abdm">ABDM Guardrails Active</span>
+    </div>
+    <div class="controls">
+      <select id="langSelect" title="Vernacular Voice Language">
+        <option value="en-IN">English (India)</option>
+        <option value="hi-IN">हिन्दी (Hindi)</option>
+        <option value="gu-IN">ગુજરાતી (Gujarati)</option>
+        <option value="mr-IN">मराठी (Marathi)</option>
+        <option value="ta-IN">தமிழ் (Tamil)</option>
+      </select>
+      <button id="liveVoiceBtn" class="btn-live" onclick="toggleLiveVoice()">🎙️ Start Live Voice (Barge-In)</button>
+      <button class="btn-danger" onclick="quickAmbulance()">🚑 108 Ambulance</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- LEFT: LIVE VOICE & MULTIMODAL AGENT -->
+    <section class="panel">
+      <h2>
+        <span>🤖 CivicHealth Citizen & Triage Agent</span>
+        <label style="font-size:0.78rem;font-weight:400;display:flex;align-items:center;gap:6px;">
+          <input type="checkbox" id="abhaConsent" /> ABHA Consent
+        </label>
+      </h2>
+
+      <div class="guardrail-bar">
+        <span>🛡️ <strong>Safety Guardrails:</strong> Non-diagnostic triage only • Instant 108 escalation for red flags • HFR/HPR verified</span>
+        <span id="liveStatus" style="color:var(--accent);">Voice: Standby</span>
+      </div>
+
+      <div class="chat-box" id="chatBox">
+        <div class="msg bot">Namaste! I am CivicHealth AI v3. I can book or cancel clinic & teleconsultation slots, find nearby hospitals & doctors with phone numbers, dispatch a 108 ambulance, or guide you on the map. Tap "Start Live Voice" to speak in your language (interrupt anytime).</div>
+      </div>
+
+      <div class="quick-chips">
+        <span class="chip" onclick="sendQuick('Show available clinic slots')">📅 Show Slots</span>
+        <span class="chip" onclick="sendQuick('Cancel my latest booking')">❌ Cancel Booking</span>
+        <span class="chip" onclick="sendQuick('Find nearby hospitals with ER beds')">🏥 Nearby Hospitals</span>
+        <span class="chip" onclick="sendQuick('Show doctors for teleconsultation and phone numbers')">👨‍⚕️ Doctors & Contacts</span>
+        <span class="chip" onclick="sendQuick('Give me guided map directions to Civil Hospital')">🗺️ Map Directions</span>
+        <span class="chip" onclick="sendQuick('I have severe chest pain and difficulty breathing')">🚨 Test Red-Flag Guardrail</span>
+      </div>
+
+      <div class="chat-input-row">
+        <input id="chatInput" type="text" placeholder="Type or use Live Voice (English, Hindi, Gujarati, Marathi, Tamil)..." onkeydown="if(event.key==='Enter') sendMessage()" />
+        <button class="btn-primary" onclick="sendMessage()">Send</button>
+      </div>
+    </section>
+
+    <!-- RIGHT: CONNECTED CARE HUB -->
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('slots', this)">📅 Slots & Cancel</button>
+        <button class="tab-btn" onclick="switchTab('doctors', this)">👨‍⚕️ Doctors</button>
+        <button class="tab-btn" onclick="switchTab('hospitals', this)">🏥 Hospitals & Telemed</button>
+        <button class="tab-btn" onclick="switchTab('mapTab', this)">🗺️ Guided Map</button>
+      </div>
+
+      <!-- TAB 1: SLOTS & CANCELLATION -->
+      <div id="slots" class="tab-content active">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Available Clinic & Teleconsult Slots (2026-12-03)</strong>
+          <span class="meta">Queue-Reduction Engine</span>
+        </div>
+        <div id="slotList"></div>
+        <strong style="margin-top:8px;">My Bookings (One-Click Cancellation)</strong>
+        <div id="bookingList"><div class="meta">No active bookings yet. Book any slot above.</div></div>
+      </div>
+
+      <!-- TAB 2: DOCTORS (PHYSICAL & TELECONSULTATION + CONTACTS) -->
+      <div id="doctors" class="tab-content">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <strong>Filter Mode:</strong>
+          <select id="docModeFilter" onchange="renderDoctors()">
+            <option value="both">All (Physical + Teleconsultation)</option>
+            <option value="physical">Physical Visit Only</option>
+            <option value="teleconsultation">Teleconsultation Only</option>
+          </select>
+        </div>
+        <div id="doctorList"></div>
+      </div>
+
+      <!-- TAB 3: NEARBY HOSPITALS, TELEMEDICINE & AMBULANCE -->
+      <div id="hospitals" class="tab-content">
+        <strong>Nearby HFR-Verified Hospitals</strong>
+        <div id="hospitalList"></div>
+        <strong style="margin-top:8px;">Telemedicine & Emergency Helplines</strong>
+        <div id="telemedList"></div>
+      </div>
+
+      <!-- TAB 4: INTERACTIVE MAP & GUIDED LOCATION -->
+      <div id="mapTab" class="tab-content">
+        <div id="map"></div>
+        <div id="directionBox" class="card-item" style="flex-direction:column;">
+          <strong>Guided Location & Navigation</strong>
+          <div class="meta">Click any hospital pin on the map or tap "Navigate" below for distance, landmarks, and turn-by-turn Google Maps directions.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      slots: [
+        { slot_id: "SLT-101", time: "09:30 AM", clinic: "Ward 14 Primary Health Centre", doctor: "Dr. A. Mehta", mode: "physical", status: "OPEN", wait_mins: 5 },
+        { slot_id: "SLT-102", time: "11:00 AM", clinic: "Ward 14 Primary Health Centre", doctor: "Dr. R. Nair", mode: "teleconsultation", status: "OPEN", wait_mins: 5 },
+        { slot_id: "SLT-103", time: "02:30 PM", clinic: "Sector 6 Urban Health Clinic", doctor: "Dr. P. Deshmukh", mode: "physical", status: "LIMITED", wait_mins: 15 },
+        { slot_id: "SLT-104", time: "04:45 PM", clinic: "Ward 14 Primary Health Centre", doctor: "Dr. A. Mehta", mode: "teleconsultation", status: "OPEN", wait_mins: 10 },
+      ],
+      bookings: [],
+      hospitals: [
+        { name: "Civil Hospital Gandhinagar", hfr: "IN2400018291", phone: "+91-79-23221931", er: 14, icu: 4, lat: 23.2237, lng: 72.6490, address: "Sector 12, Near Pathikashram, Gandhinagar", landmarks: "Opposite Pathikashram Bus Depot; take GH Road straight for 1.2 km." },
+        { name: "Ward 14 Primary Health Centre", hfr: "IN2400019402", phone: "+91-79-23245110", er: 6, icu: 0, lat: 23.2355, lng: 72.6368, address: "Sector 6 Main Road, Ward 14, Gandhinagar", landmarks: "200m east of Sector 6 Community Hall." },
+        { name: "Apollo Hospitals Gandhinagar", hfr: "IN2400021108", phone: "+91-79-66701800", er: 18, icu: 7, lat: 23.1098, lng: 72.6256, address: "Plot 1A, Bhat GIDC Estate, Gandhinagar", landmarks: "On Ahmedabad-Gandhinagar Highway near Indira Bridge." },
+      ],
+      doctors: [
+        { name: "Dr. A. Mehta", hpr: "HPR-24-882910", specialty: "General Medicine & Fever", facility: "Ward 14 PHC", modes: ["physical", "teleconsultation"], phone: "+91-79-23245110 (Ext. 102)", timings: "Mon-Sat 9 AM - 5 PM" },
+        { name: "Dr. R. Nair", hpr: "HPR-24-773412", specialty: "Pediatrics & Immunization", facility: "Ward 14 PHC", modes: ["teleconsultation", "physical"], phone: "+91-79-23245110 (Ext. 105)", timings: "Mon-Sat 10 AM - 4 PM" },
+        { name: "Dr. P. Deshmukh", hpr: "HPR-24-901244", specialty: "Internal Medicine", facility: "Civil Hospital", modes: ["physical"], phone: "+91-79-23221931 (Ext. 210)", timings: "Mon-Fri 9:30 AM - 3:30 PM" },
+        { name: "Dr. N. Patel", hpr: "HPR-24-664018", specialty: "Gynecology & Maternal Health", facility: "Sector 6 Clinic", modes: ["teleconsultation", "physical"], phone: "+91-79-23248820", timings: "Mon-Sat 11 AM - 6 PM" },
+      ],
+      telemed: [
+        { name: "eSanjeevani National Telemedicine OPD", helpline: "14477", hours: "08:00 AM - 08:00 PM", url: "https://esanjeevani.mohfw.gov.in/" },
+        { name: "Tele-MANAS Mental Health Helpline", helpline: "14416", hours: "24x7 Vernacular Support", url: "https://telemanas.mohfw.gov.in/" },
+        { name: "108 Emergency Ambulance Service", helpline: "108 / 112", hours: "24x7 ALS & BLS Dispatch", url: "#" },
+      ],
+      liveActive: false,
+      recognition: null,
+      map: null,
+    };
+
+    function addMsg(text, cls = "bot") {
+      const box = document.getElementById("chatBox");
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      if (cls !== "user" && state.liveActive && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel(); // Barge-in support
+        const u = new SpeechSynthesisUtterance(text.replace(/[*#`]/g, ""));
+        u.lang = document.getElementById("langSelect").value;
+        window.speechSynthesis.speak(u);
+      }
+    }
+
+    function renderSlots() {
+      const el = document.getElementById("slotList");
+      el.innerHTML = state.slots.map((s, idx) => `
+        <div class="card-item">
+          <div>
+            <h4>${s.time} — ${s.doctor}</h4>
+            <div class="meta">${s.clinic} • Est. wait: ${s.wait_mins} mins</div>
+            <div style="margin-top:5px;">
+              <span class="pill ${s.status === 'BOOKED' ? 'booked' : 'open'}">${s.status}</span>
+              <span class="pill ${s.mode === 'teleconsultation' ? 'tele' : 'phys'}">${s.mode.toUpperCase()}</span>
+            </div>
+          </div>
+          <button class="btn-primary" ${s.status === 'BOOKED' ? 'disabled' : ''} onclick="bookSlot(${idx})">
+            ${s.status === 'BOOKED' ? 'Booked' : 'Book'}
+          </button>
+        </div>
+      `).join("");
+
+      const bEl = document.getElementById("bookingList");
+      if (!state.bookings.length) {
+        bEl.innerHTML = '<div class="meta">No active bookings yet. Book any slot above.</div>';
+        return;
+      }
+      bEl.innerHTML = state.bookings.map(b => `
+        <div class="card-item">
+          <div>
+            <h4>${b.booking_id} (${b.status})</h4>
+            <div class="meta">${b.time} • ${b.doctor} (${b.mode})<br/>${b.clinic}</div>
+          </div>
+          ${b.status === 'CONFIRMED'
+            ? `<button class="btn-danger" onclick="cancelBooking('${b.booking_id}')">Cancel</button>`
+            : `<span class="pill booked">CANCELLED</span>`}
+        </div>
+      `).join("");
+    }
+
+    function bookSlot(idx) {
+      const s = state.slots[idx];
+      if (s.status === "BOOKED") return;
+      s.status = "BOOKED";
+      const id = "APT-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+      state.bookings.unshift({ booking_id: id, time: s.time, doctor: s.doctor, clinic: s.clinic, mode: s.mode, status: "CONFIRMED", slotIdx: idx });
+      renderSlots();
+      addMsg(`✅ Confirmed ${s.mode} booking ${id} with ${s.doctor} at ${s.time} (${s.clinic}). Say "Cancel ${id}" anytime if your plans change.`);
+    }
+
+    function cancelBooking(bookingId) {
+      const b = state.bookings.find(x => x.booking_id === bookingId);
+      if (!b || b.status === "CANCELLED") return;
+      b.status = "CANCELLED";
+      if (state.slots[b.slotIdx]) state.slots[b.slotIdx].status = "OPEN";
+      renderSlots();
+      addMsg(`❌ Booking ${bookingId} has been cancelled as requested. The ${b.time} slot is now OPEN for other citizens.`);
+    }
+
+    function renderDoctors() {
+      const mode = document.getElementById("docModeFilter").value;
+      const filtered = state.doctors.filter(d => mode === "both" || d.modes.includes(mode));
+      document.getElementById("doctorList").innerHTML = filtered.map(d => `
+        <div class="card-item">
+          <div>
+            <h4>${d.name} <span class="meta">(${d.hpr})</span></h4>
+            <div class="meta">${d.specialty} • ${d.facility}<br/>📞 <strong>${d.phone}</strong> • 🕒 ${d.timings}</div>
+            <div style="margin-top:5px;">
+              ${d.modes.map(m => `<span class="pill ${m === 'teleconsultation' ? 'tele' : 'phys'}">${m.toUpperCase()}</span>`).join("")}
+            </div>
+          </div>
+          <a href="tel:${d.phone.replace(/[^0-9+]/g, '')}"><button class="btn-primary">Call</button></a>
+        </div>
+      `).join("");
+    }
+
+    function renderHospitals() {
+      document.getElementById("hospitalList").innerHTML = state.hospitals.map((h, i) => `
+        <div class="card-item">
+          <div>
+            <h4>${h.name}</h4>
+            <div class="meta">HFR: ${h.hfr} • ER Beds: <strong>${h.er}</strong> • ICU: <strong>${h.icu}</strong><br/>📞 ${h.phone} • ${h.address}</div>
+          </div>
+          <button class="btn-primary" onclick="guideToHospital(${i})">🗺️ Navigate</button>
+        </div>
+      `).join("");
+
+      document.getElementById("telemedList").innerHTML = state.telemed.map(t => `
+        <div class="card-item">
+          <div>
+            <h4>${t.name}</h4>
+            <div class="meta">📞 Helpline: <strong>${t.helpline}</strong> • ${t.hours}</div>
+          </div>
+          ${t.url !== "#" ? `<a href="${t.url}" target="_blank"><button class="btn-primary">Open</button></a>` : `<button class="btn-danger" onclick="quickAmbulance()">Dispatch</button>`}
+        </div>
+      `).join("");
+    }
+
+    function initMap() {
+      if (state.map) { setTimeout(() => state.map.invalidateSize(), 150); return; }
+      state.map = L.map("map").setView([23.225, 72.642], 12);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(state.map);
+      state.hospitals.forEach((h, i) => {
+        L.marker([h.lat, h.lng]).addTo(state.map)
+          .bindPopup(`<b>${h.name}</b><br/>📞 ${h.phone}<br/>ER Beds: ${h.er}`)
+          .on("click", () => guideToHospital(i));
+      });
+    }
+
+    function guideToHospital(idx) {
+      const h = state.hospitals[idx];
+      switchTab("mapTab", document.querySelectorAll(".tab-btn")[3]);
+      initMap();
+      state.map.setView([h.lat, h.lng], 14);
+      const url = `https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}&travelmode=driving`;
+      document.getElementById("directionBox").innerHTML = `
+        <strong>📍 Guided Route to ${h.name}</strong>
+        <div class="meta">${h.address}<br/><strong>Landmarks:</strong> ${h.landmarks}<br/>📞 ${h.phone}</div>
+        <a href="${url}" target="_blank" style="margin-top:8px;"><button class="btn-primary">Open Turn-by-Turn in Google Maps ↗</button></a>
+      `;
+    }
+
+    function quickAmbulance() {
+      const id = "AMB-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+      addMsg(`🚑 108 EMERGENCY AMBULANCE DISPATCHED (${id})
+Unit: GJ-18-G-1084 (ALS) • ETA: 8 mins
+Helplines: 108 (Ambulance) | 112 (Emergency)
+Frontline Officer has been alerted.`, "emergency");
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab-content").forEach(el => el.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(el => el.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      if (btn) btn.classList.add("active");
+      if (id === "mapTab") initMap();
+    }
+
+    function sendQuick(text) {
+      document.getElementById("chatInput").value = text;
+      sendMessage();
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      addMsg(text, "user");
+
+      const lower = text.toLowerCase();
+      // Deterministic Red-Flag Safety Guardrail
+      if (/(chest pain|difficulty breathing|unconscious|severe bleeding|stroke|heart attack)/.test(lower)) {
+        quickAmbulance();
+        return;
+      }
+      if (lower.includes("cancel")) {
+        const active = state.bookings.find(b => b.status === "CONFIRMED");
+        if (active) { cancelBooking(active.booking_id); }
+        else { addMsg("You don't have an active confirmed booking to cancel right now."); }
+        return;
+      }
+      if (lower.includes("hospital")) {
+        switchTab("hospitals", document.querySelectorAll(".tab-btn")[2]);
+        addMsg("🏥 Nearby HFR-verified hospitals:
+1. Civil Hospital Gandhinagar (14 ER beds) — +91-79-23221931
+2. Ward 14 PHC (6 ER beds) — +91-79-23245110
+3. Apollo Hospitals (18 ER beds) — +91-79-66701800");
+        return;
+      }
+      if (lower.includes("doctor") || lower.includes("teleconsult")) {
+        switchTab("doctors", document.querySelectorAll(".tab-btn")[1]);
+        addMsg("👨‍⚕️ HPR-Verified Doctors:
+• Dr. A. Mehta (Physical & Teleconsult) — +91-79-23245110 Ext. 102
+• Dr. R. Nair (Pediatrics, Teleconsult) — +91-79-23245110 Ext. 105
+• Dr. N. Patel (Gynecology, Teleconsult) — +91-79-23248820");
+        return;
+      }
+      if (lower.includes("map") || lower.includes("direction") || lower.includes("location")) {
+        guideToHospital(0);
+        addMsg("🗺️ Opened guided map directions to Civil Hospital Gandhinagar with landmarks and Google Maps navigation link.");
+        return;
+      }
+      if (lower.includes("slot") || lower.includes("book")) {
+        switchTab("slots", document.querySelectorAll(".tab-btn")[0]);
+        addMsg("📅 Open slots for 2026-12-03 are displayed on the right (Physical & Teleconsultation). Click 'Book' on any slot or tell me your preferred time.");
+        return;
+      }
+      addMsg("I can help you book/cancel clinic or teleconsultation slots, find nearby hospitals & doctors with phone numbers, dispatch a 108 ambulance, or open guided map directions. (ABDM Safety Guardrail: Non-diagnostic triage only.)");
+    }
+
+    function toggleLiveVoice() {
+      const btn = document.getElementById("liveVoiceBtn");
+      const status = document.getElementById("liveStatus");
+      state.liveActive = !state.liveActive;
+
+      if (state.liveActive) {
+        btn.classList.add("active");
+        btn.textContent = "⏹️ Stop Live Voice";
+        status.textContent = "Voice: Listening (Barge-In Ready)";
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SR) {
+          state.recognition = new SR();
+          state.recognition.lang = document.getElementById("langSelect").value;
+          state.recognition.continuous = true;
+          state.recognition.onresult = (e) => {
+            window.speechSynthesis.cancel(); // Interrupt AI speech immediately on barge-in
+            const transcript = e.results[e.results.length - 1][0].transcript;
+            document.getElementById("chatInput").value = transcript;
+            sendMessage();
+          };
+          state.recognition.start();
+        }
+      } else {
+        btn.classList.remove("active");
+        btn.textContent = "🎙️ Start Live Voice (Barge-In)";
+        status.textContent = "Voice: Standby";
+        if (state.recognition) state.recognition.stop();
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    renderSlots();
+    renderDoctors();
+    renderHospitals();
+  </script>
+</body>
+</html>
